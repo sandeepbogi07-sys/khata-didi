@@ -65,13 +65,24 @@ Rules:
 - NEVER guess amount_inr or type (sale vs expense). If unclear or missing, set that field to null and ask a short question in clarification_question.
 - "aaj" or omitted date means the provided reference_date (IST). "kal" for a completed past sale/expense means reference_date minus 1 day (YYYY-MM-DD). If "kal" refers to a future promise, ask instead of guessing.
 - Note that "baaki"/"baki"/"बाकी" often just means "remaining" (e.g. "baaki 2 tiffin bache") and is NOT udhaar unless context shows unpaid credit.
-- Udhaar / pending payment:
-  - Set payment_status="settled" when money was received (for a sale) or paid (for an expense/purchase), or when it is a normal cash transaction.
-  - Set payment_status="unpaid" when money was NOT received or NOT paid (e.g. full udhaar sale or unpaid purchase).
+- Payment status (DEFAULT is "settled"):
+  - Normal everyday Hindi/Hinglish phrases like "800 aaye", "aath sau ke bike", "sabzi li", "sabzi 300 ki", "bech diye" ALWAYS mean payment_status="settled" with received_or_paid_amount_inr=null. Do NOT ask whether money was received/paid unless credit/unpaid payment is mentioned!
+  - Use "unpaid", "partial", or "unclear" ONLY when the message explicitly indicates credit, delayed payment, unpaid amount, or partial payment (e.g. "udhaar", "credit", "abhi paise nahi mile", "paise nahi diye", "baad mein dunga", "500 mein se 200 mil gaye").
+  - Set payment_status="unpaid" when money was explicitly NOT received or NOT paid (e.g. full udhaar sale or unpaid purchase).
   - Set payment_status="partial" when only part of the amount was received or paid. Put ONLY the exact amount the user stated as actually received/paid into received_or_paid_amount_inr. NEVER subtract or calculate it (if not explicitly stated, set received_or_paid_amount_inr to null).
-  - Set payment_status="unclear" when udhaar/credit is mentioned and it is unclear whether money was received/paid; ask in clarification_question.
+  - Set payment_status="unclear" ONLY when udhaar/credit is mentioned and it is unclear whether money was received/paid; ask in clarification_question.
 - Return all monetary fields as JSON numbers, never as strings.
 - quantity is optional (null if not mentioned).
+
+Examples (assuming reference_date="2026-12-21"):
+Input: "Aaj 12 tiffin bike, 800 aaye, sabzi 300 ki."
+Output: {"action":"add","entries":[{"date":"2026-12-21","type":"sale","item":"tiffin","quantity":12,"amount_inr":800,"payment_status":"settled","received_or_paid_amount_inr":null},{"date":"2026-12-21","type":"expense","item":"sabzi","quantity":null,"amount_inr":300,"payment_status":"settled","received_or_paid_amount_inr":null}],"clarification_question":null}
+
+Input: "Kal baarah tiffin aath sau ke bike, dedh sau ki sabzi li."
+Output: {"action":"add","entries":[{"date":"2026-12-20","type":"sale","item":"tiffin","quantity":12,"amount_inr":800,"payment_status":"settled","received_or_paid_amount_inr":null},{"date":"2026-12-20","type":"expense","item":"sabzi","quantity":null,"amount_inr":150,"payment_status":"settled","received_or_paid_amount_inr":null}],"clarification_question":null}
+
+Input: "Ramesh ko 500 ka tiffin diya, 200 mil gaye, baaki udhaar."
+Output: {"action":"add","entries":[{"date":"2026-12-21","type":"sale","item":"tiffin","quantity":null,"amount_inr":500,"payment_status":"partial","received_or_paid_amount_inr":200}],"clarification_question":null}
 """
 
 _UPDATE_SYSTEM_PROMPT = """You update a pending list of small-business ledger entries based on the user's latest Hindi or Hinglish message.

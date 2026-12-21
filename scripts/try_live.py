@@ -18,7 +18,11 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from app.config import load_settings, today_ist
 from app.extraction.conversation import handle_message
-from app.extraction.llm_client import LLMConfigurationError, create_llm_client_from_settings
+from app.extraction.llm_client import (
+    LLMConfigurationError,
+    LLMRequestError,
+    create_llm_client_from_settings,
+)
 from app.ledger.db import init_db
 
 DEFAULT_SAMPLES = [
@@ -51,15 +55,18 @@ def main(argv: list[str]) -> int:
 
         for idx, sentence in enumerate(sentences, start=1):
             user_id = f"try-live-{idx}"
-            response = handle_message(
-                db_path=db_path,
-                llm_client=llm_client,
-                user_id=user_id,
-                message=sentence,
-                reference_date=ref_date,
-            )
             print(f"[{idx}] Input: {sentence}")
-            print(json.dumps(response.model_dump(mode="json"), ensure_ascii=False, indent=2))
+            try:
+                response = handle_message(
+                    db_path=db_path,
+                    llm_client=llm_client,
+                    user_id=user_id,
+                    message=sentence,
+                    reference_date=ref_date,
+                )
+                print(json.dumps(response.model_dump(mode="json"), ensure_ascii=False, indent=2))
+            except LLMRequestError as exc:
+                print(f"ERROR: {exc}")
             print()
 
     return 0
