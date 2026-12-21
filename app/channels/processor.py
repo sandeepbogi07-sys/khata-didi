@@ -13,6 +13,7 @@ from app.channels.dedup import mark_message_if_new
 from app.channels.security import hash_sender_id
 from app.channels.whatsapp_client import WhatsAppClient
 from app.config import today_ist
+from app.extraction.consent import CONSENT_PROMPT_HI, has_consent, mark_consent_prompted
 from app.extraction.conversation import MessageResponse, handle_message
 from app.extraction.llm_client import LLMClient
 from app.ledger.models import LedgerEntry, decimal_to_json_number
@@ -237,6 +238,11 @@ def _process_single_message(
                     _safe_send(wa_client, msg.sender_phone, UNSUPPORTED_MESSAGE_HI)
                     return
             elif msg.msg_type == "audio":
+                # Do NOT download or send voice audio to Sarvam STT before consent is granted.
+                if not has_consent(db_path, user_id):
+                    mark_consent_prompted(db_path, user_id)
+                    _safe_send(wa_client, msg.sender_phone, CONSENT_PROMPT_HI)
+                    return
                 if not msg.media_id:
                     _safe_send(wa_client, msg.sender_phone, REPEAT_AUDIO_MESSAGE_HI)
                     return

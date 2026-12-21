@@ -20,6 +20,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from app.config import load_settings, today_ist
+from app.extraction.consent import grant_consent
 from app.extraction.conversation import handle_message
 from app.extraction.llm_client import LLMConfigurationError, create_llm_client_from_settings
 from app.ledger.db import init_db
@@ -85,6 +86,7 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_path = Path(tmp_dir) / "try_stt.db"
         init_db(db_path)
+        grant_consent(db_path, "try-stt-user")
         response = handle_message(
             db_path=db_path,
             llm_client=llm_client,

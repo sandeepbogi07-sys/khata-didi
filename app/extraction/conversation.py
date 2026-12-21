@@ -11,6 +11,17 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.config import today_ist
+from app.extraction.consent import (
+    CONSENT_DECLINED_HI,
+    CONSENT_GRANTED_HI,
+    CONSENT_PROMPT_HI,
+    CONSENT_WITHDRAWN_HI,
+    decline_consent,
+    get_consent,
+    grant_consent,
+    mark_consent_prompted,
+    withdraw_consent,
+)
 from app.extraction.extractor import extract_entries
 from app.extraction.llm_client import LLMClient
 from app.ledger.calculations import calculate_daily_totals
@@ -24,6 +35,9 @@ from app.ledger.db import (
 from app.ledger.models import DailyTotals, LedgerEntry, decimal_to_json_number
 
 ConversationStatus = Literal[
+    "consent_required",
+    "consent_granted",
+    "consent_withdrawn",
     "awaiting_confirmation",
     "needs_clarification",
     "saved",
@@ -49,7 +63,9 @@ _CONFIRM_WORDS = {
     "जीहाँ",
     "जीहां",
 }
+_CONSENT_AGREE_WORDS = _CONFIRM_WORDS | {"sehmat", "सहमत", "agree", "iagree"}
 _CANCEL_WORDS = {"nahi", "nahin", "cancel", "no", "नहीं", "नही"}
+_WITHDRAW_WORDS = {"bandkaro", "बंदकरो"}
 _NORMALIZE_RE = re.compile(r"[\s.!?,।॥…\"'“”‘’\u200b\u200c\u200d\ufeff]+")
 
 
@@ -122,6 +138,53 @@ def handle_message(
         raise ValueError("user_id must be a non-empty string")
     ref_date = reference_date if reference_date is not None else today_ist()
     command = _normalize_command(message)
+
+    # "band karo" always withdraws consent, discards pending draft, and stops processing.
+    if command in _WITHDRAW_WORDS:
+        withdraw_consent(db_path, cleaned_user_id)
+        delete_draft(db_path, cleaned_user_id)
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="consent_withdrawn",
+            reply=CONSENT_WITHDRAWN_HI,
+            saved=False,
+            pending_entries=[],
+        )
+
+    # Enforce explicit consent before any LLM call, draft creation, or ledger action.
+    # A consent "haan" returns immediately and never confirms a pending draft.
+    consent = get_consent(db_path, cleaned_user_id)
+    if consent is None or consent.status != "granted":
+        if consent is not None and consent.status == "prompted":
+            if command in _CONSENT_AGREE_WORDS:
+                grant_consent(db_path, cleaned_user_id)
+                return MessageResponse(
+                    user_id=cleaned_user_id,
+                    status="consent_granted",
+                    reply=CONSENT_GRANTED_HI,
+                    saved=False,
+                    pending_entries=[],
+                )
+            if command in _CANCEL_WORDS:
+                decline_consent(db_path, cleaned_user_id)
+                delete_draft(db_path, cleaned_user_id)
+                return MessageResponse(
+                    user_id=cleaned_user_id,
+                    status="consent_withdrawn",
+                    reply=CONSENT_DECLINED_HI,
+                    saved=False,
+                    pending_entries=[],
+                )
+
+        mark_consent_prompted(db_path, cleaned_user_id)
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="consent_required",
+            reply=CONSENT_PROMPT_HI,
+            saved=False,
+            pending_entries=[],
+        )
+
     draft = get_draft(db_path, cleaned_user_id)
 
     if command in _CONFIRM_WORDS:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.extraction.consent import grant_consent
 from app.extraction.conversation import handle_message
 from app.extraction.extractor import extract_entries
 from app.ledger.db import get_draft, init_db, list_entries_for_date
@@ -249,6 +250,7 @@ def test_udhaar_backup_triggers_when_llm_returns_settled() -> None:
 def test_unpaid_udhaar_sale_not_saved_and_explains_in_hindi(tmp_path: Path) -> None:
     db_path = tmp_path / "udhaar_sale.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     day = date(2026, 12, 21)
 
     unpaid_payload = json.dumps(
@@ -288,6 +290,7 @@ def test_unpaid_udhaar_sale_not_saved_and_explains_in_hindi(tmp_path: Path) -> N
 def test_unpaid_purchase_dropped_while_keeping_other_entries_in_draft(tmp_path: Path) -> None:
     db_path = tmp_path / "mixed_udhaar.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     day = date(2026, 12, 21)
 
     mixed_payload = json.dumps(
@@ -349,6 +352,7 @@ def test_unpaid_purchase_dropped_while_keeping_other_entries_in_draft(tmp_path: 
 def test_partial_payment_records_only_explicitly_stated_received_amount(tmp_path: Path) -> None:
     db_path = tmp_path / "partial.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     day = date(2026, 12, 21)
 
     partial_stated = json.dumps(
@@ -441,6 +445,7 @@ def test_partial_payment_without_stated_received_amount_asks_instead_of_calculat
 def test_clarification_on_one_item_never_drops_other_items(tmp_path: Path) -> None:
     db_path = tmp_path / "clarify_keep.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     day = date(2026, 12, 21)
 
     first_turn = json.dumps(
@@ -521,6 +526,7 @@ def test_clarification_on_one_item_never_drops_other_items(tmp_path: Path) -> No
 def test_correction_and_hindi_cancellation_preserve_safety(tmp_path: Path) -> None:
     db_path = tmp_path / "correct_cancel.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     day = date(2026, 12, 21)
 
     initial = json.dumps(
@@ -609,6 +615,7 @@ def test_no_message_text_is_logged(
 ) -> None:
     db_path = tmp_path / "no_log.db"
     init_db(db_path)
+    grant_consent(db_path, "didi-1")
     secret_phrase = "SECRET_UNIQUE_MESSAGE_9876543210"
     payload = json.dumps(
         {

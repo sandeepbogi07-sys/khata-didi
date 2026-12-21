@@ -30,6 +30,7 @@ from app.channels.webhook import (
 )
 from app.channels.whatsapp_client import DownloadedMedia, MetaWhatsAppClient
 from app.config import today_ist
+from app.extraction.consent import grant_consent
 from app.extraction.conversation import handle_message
 from app.ledger.db import get_draft, init_db, list_entries_for_date
 from app.main import app
@@ -198,6 +199,7 @@ def _wire_app(
 ) -> tuple[TestClient, Path, FakeWhatsAppClient, FakeSTTProvider, FakeLLMClient]:
     db_path = tmp_path / "wa_test.db"
     init_db(db_path)
+    grant_consent(db_path, hash_sender_id(TEST_PHONE, HMAC_SECRET))
     sec_cfg = sec or WebhookSecurityConfig(
         app_secret=APP_SECRET,
         verify_token=VERIFY_TOKEN,
@@ -506,6 +508,7 @@ def test_background_failure_sends_hindi_please_send_again_reply(
 def test_same_user_messages_are_processed_serially(tmp_path: Path) -> None:
     db_path = tmp_path / "serial.db"
     init_db(db_path)
+    grant_consent(db_path, hash_sender_id(TEST_PHONE, HMAC_SECRET))
     today = today_ist()
     wa = FakeWhatsAppClient()
     stt = FakeSTTProvider(TranscriptionResult(ok=True, transcript="unused", language_code="hi-IN"))
@@ -603,6 +606,7 @@ def test_same_user_messages_are_processed_serially(tmp_path: Path) -> None:
 def test_spoken_confirmation_variants_save_entries(tmp_path: Path, confirm_text: str) -> None:
     db_path = tmp_path / "confirm_var.db"
     init_db(db_path)
+    grant_consent(db_path, "u1")
     day = date(2026, 12, 21)
     llm = FakeLLMClient(
         [
@@ -633,6 +637,7 @@ def test_spoken_confirmation_variants_save_entries(tmp_path: Path, confirm_text:
 def test_sentence_starting_with_haan_and_correction_is_not_confirmation(tmp_path: Path) -> None:
     db_path = tmp_path / "haan_correction.db"
     init_db(db_path)
+    grant_consent(db_path, "u1")
     day = date(2026, 12, 21)
     llm = FakeLLMClient(
         [

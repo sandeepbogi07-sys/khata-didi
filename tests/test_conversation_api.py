@@ -8,8 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config
+from app.extraction.consent import grant_consent
 from app.ledger.db import init_db, list_entries_for_date
-from app.main import app, get_db_path, get_llm_client
+from app.main import app, get_db_path, get_llm_client, require_dev_endpoints_enabled
 
 
 class FakeLLMClient:
@@ -26,10 +27,13 @@ class FakeLLMClient:
 def _make_client(tmp_path: Path, llm_responses: list[str]) -> tuple[TestClient, Path, FakeLLMClient]:
     db_path = tmp_path / "api_test.db"
     init_db(db_path)
+    for uid in ("didi-1", "didi-2", "didi-ist"):
+        grant_consent(db_path, uid)
     fake_llm = FakeLLMClient(llm_responses)
 
     app.dependency_overrides[get_db_path] = lambda: db_path
     app.dependency_overrides[get_llm_client] = lambda: fake_llm
+    app.dependency_overrides[require_dev_endpoints_enabled] = lambda: None
     return TestClient(app), db_path, fake_llm
 
 

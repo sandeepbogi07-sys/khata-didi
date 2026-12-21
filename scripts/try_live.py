@@ -17,6 +17,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from app.config import load_settings, today_ist
+from app.extraction.consent import grant_consent
 from app.extraction.conversation import handle_message
 from app.extraction.llm_client import (
     LLMConfigurationError,
@@ -55,6 +56,7 @@ def main(argv: list[str]) -> int:
 
         for idx, sentence in enumerate(sentences, start=1):
             user_id = f"try-live-{idx}"
+            grant_consent(db_path, user_id)
             print(f"[{idx}] Input: {sentence}")
             try:
                 response = handle_message(
