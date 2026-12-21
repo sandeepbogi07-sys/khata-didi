@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, field_validator
 
+from app.channels.webhook import router as whatsapp_router
 from app.config import load_settings, resolve_sqlite_path, today_ist
 from app.extraction.conversation import MessageResponse, handle_message
 from app.extraction.llm_client import (
@@ -26,6 +27,8 @@ app = FastAPI(
     ),
     version="0.1.0",
 )
+
+app.include_router(whatsapp_router)
 
 
 class MessageRequest(BaseModel):

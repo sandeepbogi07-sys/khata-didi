@@ -30,9 +30,27 @@ ConversationStatus = Literal[
     "cancelled",
 ]
 
-_CONFIRM_WORDS = {"haan", "ha", "han", "haanji", "haaji", "yes", "हाँ", "हां"}
-_CANCEL_WORDS = {"nahi", "nahin", "cancel", "no", "नहीं"}
-_NORMALIZE_RE = re.compile(r"[\s.!?,।]+")
+_CONFIRM_WORDS = {
+    "haan",
+    "haa",
+    "ha",
+    "han",
+    "haanji",
+    "haaji",
+    "hanji",
+    "haji",
+    "jihaan",
+    "jiha",
+    "yes",
+    "हाँ",
+    "हां",
+    "हाँजी",
+    "हांजी",
+    "जीहाँ",
+    "जीहां",
+}
+_CANCEL_WORDS = {"nahi", "nahin", "cancel", "no", "नहीं", "नही"}
+_NORMALIZE_RE = re.compile(r"[\s.!?,।॥…\"'“”‘’\u200b\u200c\u200d\ufeff]+")
 
 
 class MessageResponse(BaseModel):

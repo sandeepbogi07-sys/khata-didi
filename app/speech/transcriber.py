@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,8 +13,14 @@ import httpx
 
 from app.config import is_missing_or_placeholder, load_dotenv
 
+MAX_AUDIO_DURATION_SECONDS = 30.0
 REPEAT_AUDIO_MESSAGE_HI = "Awaaz clear nahi aayi. Please dobara bolkar bhejein."
+AUDIO_TOO_LONG_MESSAGE_HI = (
+    "Yeh voice note 30 second se lamba hai. "
+    "Please 30 second se chhota voice note bhejein ya alag-alag karke bhejein."
+)
 _RETRYABLE_STATUS_CODES = {429, 503}
+_DURATION_ERROR_KEYWORDS = ("duration", "30 second", "30s", "too long", "exceeds maximum", "max length")
 
 _EXTENSION_TO_MIME: dict[str, str] = {
     ".ogg": "audio/ogg",
@@ -122,6 +129,64 @@ def resolve_audio_mime_and_filename(
     return None, "audio"
 
 
+def get_ogg_opus_duration_seconds(audio_bytes: bytes) -> float | None:
+    """Return duration in seconds for an OGG/Opus byte stream using page granule positions.
+
+    Opus always uses a 48 kHz granule clock in OGG containers. Returns None if headers
+    are not a recognizable OGG/Opus stream so callers can fall back to API validation.
+    """
+    if len(audio_bytes) < 27 or not audio_bytes.startswith(b"OggS"):
+        return None
+    if b"OpusHead" not in audio_bytes[:200]:
+        return None
+
+    pre_skip = 0
+    opus_head_idx = audio_bytes.find(b"OpusHead", 0, 200)
+    if opus_head_idx != -1 and len(audio_bytes) >= opus_head_idx + 12:
+        # RFC 7845: pre-skip is uint16 little-endian at offset 10 from "OpusHead".
+        pre_skip = struct.unpack_from("<H", audio_bytes, opus_head_idx + 10)[0]
+
+    # Walk from the end to find the last OggS capture pattern quickly.
+    pos = audio_bytes.rfind(b"OggS")
+    while pos != -1:
+        if pos + 27 <= len(audio_bytes):
+            header_type = audio_bytes[pos + 5]
+            granule = struct.unpack_from("<q", audio_bytes, pos + 6)[0]
+            if granule >= 0 and (header_type & 0x04 or pos > 0):
+                samples = max(0, granule - pre_skip)
+                return samples / 48000.0
+        if pos == 0:
+            break
+        pos = audio_bytes.rfind(b"OggS", 0, pos)
+    return None
+
+
+def _is_audio_too_long_response(response: httpx.Response) -> bool:
+    if response.status_code == 413:
+        return True
+    if response.status_code not in (400, 422):
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    error_obj = body.get("error")
+    text_parts: list[str] = []
+    if isinstance(error_obj, dict):
+        for key in ("message", "code", "detail"):
+            val = error_obj.get(key)
+            if isinstance(val, str):
+                text_parts.append(val.lower())
+    for key in ("message", "detail", "error"):
+        val = body.get(key)
+        if isinstance(val, str):
+            text_parts.append(val.lower())
+    combined = " ".join(text_parts)
+    return any(keyword in combined for keyword in _DURATION_ERROR_KEYWORDS)
+
+
 class SarvamSpeechToText:
     """Sarvam AI REST Speech-to-Text client (default model: saaras:v4, mode: codemix)."""
 
@@ -199,6 +264,15 @@ class SarvamSpeechToText:
                 user_message=REPEAT_AUDIO_MESSAGE_HI,
             )
 
+        if resolved_mime == "audio/ogg":
+            duration_s = get_ogg_opus_duration_seconds(audio_bytes)
+            if duration_s is not None and duration_s > MAX_AUDIO_DURATION_SECONDS:
+                return TranscriptionResult(
+                    ok=False,
+                    error_reason="audio_too_long",
+                    user_message=AUDIO_TOO_LONG_MESSAGE_HI,
+                )
+
         headers = {"api-subscription-key": self.api_key}
         form_data = {
             "model": self.model,
@@ -243,6 +317,12 @@ class SarvamSpeechToText:
 
         assert response is not None
         if response.status_code >= 400:
+            if _is_audio_too_long_response(response):
+                return TranscriptionResult(
+                    ok=False,
+                    error_reason="audio_too_long",
+                    user_message=AUDIO_TOO_LONG_MESSAGE_HI,
+                )
             return TranscriptionResult(
                 ok=False,
                 error_reason=f"stt_http_{response.status_code}",
