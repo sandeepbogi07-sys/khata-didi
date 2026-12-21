@@ -1,0 +1,241 @@
+"""Per-user confirmation and correction conversation flow backed by SQLite drafts."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from app.config import today_ist
+from app.extraction.extractor import extract_entries
+from app.extraction.llm_client import LLMClient
+from app.ledger.calculations import calculate_daily_totals
+from app.ledger.db import (
+    commit_draft,
+    delete_draft,
+    get_draft,
+    list_entries_for_date,
+    upsert_draft,
+)
+from app.ledger.models import DailyTotals, LedgerEntry, decimal_to_json_number
+
+ConversationStatus = Literal[
+    "awaiting_confirmation",
+    "needs_clarification",
+    "saved",
+    "cancelled",
+]
+
+_CONFIRM_WORDS = {"haan", "ha", "han", "haanji", "haaji", "yes", "हाँ", "हां"}
+_CANCEL_WORDS = {"nahi", "nahin", "cancel", "no", "नहीं"}
+_NORMALIZE_RE = re.compile(r"[\s.!?,।]+")
+
+
+class MessageResponse(BaseModel):
+    """Response returned by POST /message."""
+
+    user_id: str
+    status: ConversationStatus
+    reply: str
+    saved: bool
+    pending_entries: list[LedgerEntry] = []
+    saved_entries: list[LedgerEntry] = []
+    daily_totals: DailyTotals | None = None
+
+
+def _normalize_command(text: str) -> str:
+    return _NORMALIZE_RE.sub("", text.strip().lower())
+
+
+def _format_entry_line(entry: LedgerEntry) -> str:
+    label = "Sale" if entry.type == "sale" else "Expense"
+    qty_part = f" x{entry.quantity}" if entry.quantity is not None else ""
+    amt = decimal_to_json_number(entry.amount_inr)
+    return f"- {entry.date.isoformat()} | {label} | {entry.item}{qty_part} | ₹{amt}"
+
+
+def _format_confirmation_reply(entries: Sequence[LedgerEntry], *, prefix: str = "") -> str:
+    lines = [_format_entry_line(entry) for entry in entries]
+    header = prefix or "Please check these entries:"
+    return (
+        f"{header}\n"
+        + "\n".join(lines)
+        + '\nReply "haan" to save, send a correction or new entry, or reply "nahi" to cancel.'
+    )
+
+
+def _format_saved_reply(entries: Sequence[LedgerEntry], totals: DailyTotals) -> str:
+    sales = decimal_to_json_number(totals.total_sales_inr)
+    expenses = decimal_to_json_number(totals.total_expenses_inr)
+    net = decimal_to_json_number(totals.net_inr)
+    return (
+        f"Saved {len(entries)} entry/entries.\n"
+        f"Totals for {totals.date.isoformat()}: Sales ₹{sales}, Expenses ₹{expenses}, Net ₹{net}."
+    )
+
+
+def handle_message(
+    *,
+    db_path: str | Path,
+    llm_client: LLMClient,
+    user_id: str,
+    message: str,
+    reference_date: date | None = None,
+) -> MessageResponse:
+    """Process one user message through extraction, confirmation, correction, and SQLite commit."""
+    cleaned_user_id = user_id.strip()
+    if not cleaned_user_id:
+        raise ValueError("user_id must be a non-empty string")
+    ref_date = reference_date if reference_date is not None else today_ist()
+    command = _normalize_command(message)
+    draft = get_draft(db_path, cleaned_user_id)
+
+    if command in _CONFIRM_WORDS:
+        if draft is None:
+            return MessageResponse(
+                user_id=cleaned_user_id,
+                status="needs_clarification",
+                reply="Abhi koi draft pending nahi hai. Please send a sale or expense first.",
+                saved=False,
+            )
+        if draft.status != "awaiting_confirmation" or not draft.entries:
+            question = draft.clarification_question or "Please clarify the missing details first."
+            return MessageResponse(
+                user_id=cleaned_user_id,
+                status="needs_clarification",
+                reply=f"Save karne se pehle ek sawal: {question}",
+                saved=False,
+                pending_entries=draft.entries,
+            )
+
+        saved_entries = commit_draft(db_path, cleaned_user_id, draft.entries)
+        totals_date = (
+            ref_date
+            if any(entry.date == ref_date for entry in saved_entries)
+            else max(entry.date for entry in saved_entries)
+        )
+        day_entries = list_entries_for_date(db_path, cleaned_user_id, totals_date)
+        totals = calculate_daily_totals(day_entries, user_id=cleaned_user_id, target_date=totals_date)
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="saved",
+            reply=_format_saved_reply(saved_entries, totals),
+            saved=True,
+            saved_entries=saved_entries,
+            daily_totals=totals,
+        )
+
+    if command in _CANCEL_WORDS:
+        delete_draft(db_path, cleaned_user_id)
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="cancelled",
+            reply="Okay, pending entries discard kar di hain. Kuch save nahi hua.",
+            saved=False,
+        )
+
+    if draft is not None:
+        result = extract_entries(
+            message,
+            user_id=cleaned_user_id,
+            llm_client=llm_client,
+            reference_date=ref_date,
+            existing_entries=draft.entries,
+            prior_pending_message=draft.pending_message,
+            prior_question=draft.clarification_question,
+        )
+        if result.status == "needs_clarification":
+            preserved = draft.entries
+            question = result.question or "Please clarify the missing details."
+            combined_pending = (
+                f"{draft.pending_message}\n{message}" if draft.pending_message else message
+            )
+            upsert_draft(
+                db_path,
+                user_id=cleaned_user_id,
+                status="needs_clarification",
+                entries=preserved,
+                pending_message=combined_pending,
+                clarification_question=question,
+            )
+            return MessageResponse(
+                user_id=cleaned_user_id,
+                status="needs_clarification",
+                reply=question,
+                saved=False,
+                pending_entries=preserved,
+            )
+
+        if result.action == "remove" and not result.entries:
+            delete_draft(db_path, cleaned_user_id)
+            return MessageResponse(
+                user_id=cleaned_user_id,
+                status="cancelled",
+                reply="All pending entries were removed. Kuch save nahi hua.",
+                saved=False,
+            )
+
+        upsert_draft(
+            db_path,
+            user_id=cleaned_user_id,
+            status="awaiting_confirmation",
+            entries=result.entries,
+            pending_message=None,
+            clarification_question=None,
+        )
+        prefix = (
+            "Draft updated with your new entry:"
+            if result.action == "add"
+            else "Draft updated:"
+        )
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="awaiting_confirmation",
+            reply=_format_confirmation_reply(result.entries, prefix=prefix),
+            saved=False,
+            pending_entries=result.entries,
+        )
+
+    result = extract_entries(
+        message,
+        user_id=cleaned_user_id,
+        llm_client=llm_client,
+        reference_date=ref_date,
+    )
+    if result.status == "needs_clarification":
+        question = result.question or "Please clarify the item, sale/expense, and amount in INR."
+        upsert_draft(
+            db_path,
+            user_id=cleaned_user_id,
+            status="needs_clarification",
+            entries=[],
+            pending_message=message,
+            clarification_question=question,
+        )
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="needs_clarification",
+            reply=question,
+            saved=False,
+            pending_entries=[],
+        )
+
+    upsert_draft(
+        db_path,
+        user_id=cleaned_user_id,
+        status="awaiting_confirmation",
+        entries=result.entries,
+        pending_message=None,
+        clarification_question=None,
+    )
+    return MessageResponse(
+        user_id=cleaned_user_id,
+        status="awaiting_confirmation",
+        reply=_format_confirmation_reply(result.entries),
+        saved=False,
+        pending_entries=result.entries,
+    )
