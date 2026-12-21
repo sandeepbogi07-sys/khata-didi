@@ -1,0 +1,1 @@
+"""Khata Didi application package."""
