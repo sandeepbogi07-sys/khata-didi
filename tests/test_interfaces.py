@@ -1,4 +1,4 @@
-"""Phase 0 contract tests for Member B placeholder interfaces."""
+"""Contract tests for Member B public interfaces."""
 
 from __future__ import annotations
 
@@ -33,12 +33,6 @@ def test_interfaces_reject_blank_user_id(func, bad_user_id: str) -> None:
         func(bad_user_id)
 
 
-@pytest.mark.parametrize("func", ALL_INTERFACES)
-def test_interfaces_raise_not_implemented_for_valid_user_id(func) -> None:
-    with pytest.raises(NotImplementedError):
-        func("user-123")
-
-
 def test_get_summary_rejects_inverted_date_range() -> None:
     with pytest.raises(ValueError, match="start_date"):
         get_summary("user-123", start_date=date(2026, 12, 21), end_date=date(2026, 12, 1))
@@ -56,6 +50,11 @@ def test_get_summary_rejects_inverted_date_range() -> None:
 def test_interfaces_refuse_aadhaar_and_pan(func, kwarg: str, pii_key: str) -> None:
     with pytest.raises(ValueError, match="Refusing sensitive ID field"):
         func("user-123", **{kwarg: {pii_key: "REDACTED"}})
+
+
+def test_interfaces_refuse_nested_aadhaar_and_pan() -> None:
+    with pytest.raises(ValueError, match="Refusing sensitive ID field"):
+        match_schemes("user-123", profile={"owner": {"pan_card": "REDACTED"}})
 
 
 def test_draft_loan_rejects_non_positive_amount() -> None:

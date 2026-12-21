@@ -1,6 +1,6 @@
 # Member B ↔ Member A Interfaces
 
-> **Status:** Phase 0 interface contract and placeholder functions. All 6 functions currently validate `user_id` and raise `NotImplementedError` until their respective phases are implemented.
+> **Status:** Implemented (Phases 0–7 complete on branch `member-b`). All 6 functions perform deterministic Python-only logic, validate `user_id`, reject `aadhaar`/`pan` keys, and filter strictly by `user_id`.
 
 All functions are owned by **Member B**, perform **deterministic Python-only logic** (no LLM arithmetic or eligibility decisions), and **always filter by `user_id`**.
 
