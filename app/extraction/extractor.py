@@ -7,7 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -18,8 +18,26 @@ from app.extraction.llm_client import LLMClient
 from app.ledger.models import LedgerEntry, to_decimal_inr
 
 ActionType = Literal["add", "update", "remove", "clarify"]
+PaymentStatus = Literal["settled", "unpaid", "partial", "unclear"]
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+
+# Backup keyword check: strictly "udhaar"/"udhar"/"उधार" ONLY — never "baaki"/"baki"/"बाकी".
+_UDHAAR_BACKUP_RE = re.compile(r"(?:\budhaar\b|\budhar\b|उधार)", re.IGNORECASE)
+_EXPLICIT_UNPAID_RE = re.compile(
+    r"(?:\bnahi\s+mil[ae]\b|\bnahin\s+mil[ae]\b|\bnahi\s+diy[ae]\b|\bnahin\s+diy[ae]\b|"
+    r"\bnot\s+paid\b|\bnot\s+received\b|\bunpaid\b|नहीं\s+मिले|नहीं\s+मिला|नहीं\s+दिए|नहीं\s+दिया)",
+    re.IGNORECASE,
+)
+_EXPLICIT_SETTLED_RE = re.compile(
+    r"(?:\bmil\s+gay[ae]\b|\bmil\s+gaya\b|\bmila\b|\baa\s+gay[ae]\b|\bde\s+diy[ae]\b|"
+    r"\bchukta\b|\bpaid\b|\breceived\b|\bclear(?:ed)?\b|"
+    r"मिल\s+गए|मिल\s+गया|मिला|आ\s+गए|दे\s+दिए|दे\s+दिया|चुकता)",
+    re.IGNORECASE,
+)
+
+_TODAY_TOKENS = {"aaj", "today", "आज"}
+_YESTERDAY_TOKENS = {"kal", "yesterday", "कल"}
 
 _EXTRACT_SYSTEM_PROMPT = """You extract structured small-business ledger entries from Hindi or Hinglish messages.
 
@@ -32,19 +50,28 @@ Return ONLY a valid JSON object matching this exact structure:
       "type": "sale" or "expense" or null,
       "item": "short item description or null",
       "quantity": number or null,
-      "amount_inr": number or null
+      "amount_inr": number or null,
+      "payment_status": "settled" | "unpaid" | "partial" | "unclear",
+      "received_or_paid_amount_inr": number or null
     }
   ],
-  "clarification_question": "short question in simple Hinglish/English or null"
+  "clarification_question": "short question in simple Hinglish/Hindi or null"
 }
 
 Rules:
-- NEVER calculate totals, profits, sums, or arithmetic.
+- Split multiple items or transactions in one message into separate entries.
+- Convert Hindi number words in both Hinglish and Devanagari into JSON numbers (e.g. ek=1, do=2, paanch=5, das=10, baarah=12, bees=20, sau=100, dedh sau=150, dhai sau=250, paanch sau=500, aath sau=800, hazaar=1000, बारह=12, आठ सौ=800, डेढ़ सौ=150, ढाई सौ=250).
+- NEVER calculate totals, differences, profits, sums, or arithmetic.
 - NEVER guess amount_inr or type (sale vs expense). If unclear or missing, set that field to null and ask a short question in clarification_question.
-- "aaj" or omitted date means the provided reference_date (IST). "kal" for a completed sale/expense means the day before reference_date.
-- Return amount_inr as a JSON number, never as a string.
+- "aaj" or omitted date means the provided reference_date (IST). "kal" for a completed past sale/expense means reference_date minus 1 day (YYYY-MM-DD). If "kal" refers to a future promise, ask instead of guessing.
+- Note that "baaki"/"baki"/"बाकी" often just means "remaining" (e.g. "baaki 2 tiffin bache") and is NOT udhaar unless context shows unpaid credit.
+- Udhaar / pending payment:
+  - Set payment_status="settled" when money was received (for a sale) or paid (for an expense/purchase), or when it is a normal cash transaction.
+  - Set payment_status="unpaid" when money was NOT received or NOT paid (e.g. full udhaar sale or unpaid purchase).
+  - Set payment_status="partial" when only part of the amount was received or paid. Put ONLY the exact amount the user stated as actually received/paid into received_or_paid_amount_inr. NEVER subtract or calculate it (if not explicitly stated, set received_or_paid_amount_inr to null).
+  - Set payment_status="unclear" when udhaar/credit is mentioned and it is unclear whether money was received/paid; ask in clarification_question.
+- Return all monetary fields as JSON numbers, never as strings.
 - quantity is optional (null if not mentioned).
-- Split multiple transactions in one sentence into separate items in entries.
 """
 
 _UPDATE_SYSTEM_PROMPT = """You update a pending list of small-business ledger entries based on the user's latest Hindi or Hinglish message.
@@ -58,19 +85,25 @@ Return ONLY a valid JSON object matching this exact structure:
       "type": "sale" or "expense" or null,
       "item": "short item description or null",
       "quantity": number or null,
-      "amount_inr": number or null
+      "amount_inr": number or null,
+      "payment_status": "settled" | "unpaid" | "partial" | "unclear",
+      "received_or_paid_amount_inr": number or null
     }
   ],
-  "clarification_question": "short question in simple Hinglish/English or null"
+  "clarification_question": "short question in simple Hinglish/Hindi or null"
 }
 
 Rules:
 - If the user mentions a NEW sale or expense (instead of correcting an existing entry), set action to "add" and KEEP every existing entry alongside the new entry/entries. Never drop existing entries.
 - If the user is correcting an existing entry or answering a clarification question, set action to "update", change ONLY the affected field(s), and KEEP all other existing entries unchanged.
 - Set action to "remove" ONLY if the user explicitly asks to remove/delete an entry.
-- NEVER calculate totals, profits, sums, or arithmetic.
-- NEVER guess amount_inr or type (sale vs expense). If unclear or missing, set it to null, set action to "clarify", and ask a short question in clarification_question.
-- Return amount_inr as a JSON number, never as a string.
+- Convert Hindi number words in Hinglish and Devanagari into JSON numbers.
+- "kal" for a completed past transaction means reference_date minus 1 day (YYYY-MM-DD).
+- NEVER calculate totals, differences, profits, sums, or arithmetic.
+- NEVER guess amount_inr or type (sale vs expense). If unclear or missing, set it to null and ask a short question in clarification_question.
+- Note that "baaki"/"baki"/"बाकी" often just means "remaining" and is NOT udhaar unless context shows unpaid credit.
+- Udhaar / pending payment: use payment_status="settled" | "unpaid" | "partial" | "unclear" accurately. For "partial", put ONLY the explicitly stated received/paid amount into received_or_paid_amount_inr (never calculate by subtraction; leave null if unstated).
+- Return all monetary fields as JSON numbers, never as strings.
 """
 
 
@@ -80,6 +113,8 @@ class _CandidateEntry(BaseModel):
     item: Any = None
     quantity: Any = None
     amount_inr: Any = None
+    payment_status: PaymentStatus = "settled"
+    received_or_paid_amount_inr: Any = None
 
 
 class _ExtractionPayload(BaseModel):
@@ -97,6 +132,8 @@ class ExtractionResult:
     entries: list[LedgerEntry] = field(default_factory=list)
     question: str | None = None
     issues: list[str] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
+    dropped_unpaid: bool = False
 
 
 def _strip_code_fences(raw_text: str) -> str:
@@ -120,28 +157,129 @@ def _contains_all_existing(
     return all(returned_counts[k] >= count for k, count in existing_counts.items())
 
 
+def _entries_equal(left: Sequence[LedgerEntry], right: Sequence[LedgerEntry]) -> bool:
+    return Counter(_entry_key(e) for e in left) == Counter(_entry_key(e) for e in right)
+
+
+def _merge_add_entries(
+    existing: Sequence[LedgerEntry], incoming: Sequence[LedgerEntry]
+) -> list[LedgerEntry]:
+    if not existing:
+        return list(incoming)
+    if not incoming:
+        return list(existing)
+    if _entries_equal(existing, incoming):
+        return list(existing)
+    if len(incoming) > len(existing) and _contains_all_existing(existing, incoming):
+        return list(incoming)
+    return [*existing, *incoming]
+
+
+def _merge_partial_entries(
+    existing: Sequence[LedgerEntry], valid_incoming: Sequence[LedgerEntry]
+) -> list[LedgerEntry]:
+    """Keep all existing entries and add any valid entries from a partially clarified message."""
+    if not existing:
+        return list(valid_incoming)
+    if not valid_incoming:
+        return list(existing)
+    if _contains_all_existing(existing, valid_incoming):
+        return list(valid_incoming)
+
+    existing_counts = Counter(_entry_key(e) for e in existing)
+    merged = list(existing)
+    for entry in valid_incoming:
+        key = _entry_key(entry)
+        if existing_counts[key] > 0:
+            existing_counts[key] -= 1
+        else:
+            merged.append(entry)
+    return merged
+
+
 def _parse_candidate_date(raw_date: Any, reference_date: date) -> tuple[date | None, str | None]:
     if raw_date is None or (isinstance(raw_date, str) and not raw_date.strip()):
         return reference_date, None
     if isinstance(raw_date, date):
         return raw_date, None
     if isinstance(raw_date, str):
+        cleaned = raw_date.strip()
+        lowered = cleaned.lower()
+        if lowered in _TODAY_TOKENS:
+            return reference_date, None
+        if lowered in _YESTERDAY_TOKENS:
+            return reference_date - timedelta(days=1), None
         try:
-            return date.fromisoformat(raw_date.strip()), None
+            return date.fromisoformat(cleaned), None
         except ValueError:
             return None, f"Invalid date '{raw_date}'. Please use YYYY-MM-DD."
     return None, f"Invalid date '{raw_date}'. Please confirm the date."
+
+
+def _apply_udhaar_backup(
+    message: str, candidates: list[_CandidateEntry]
+) -> list[_CandidateEntry]:
+    """Backup guard strictly for 'udhaar'/'udhar'/'उधार' when LLM returned all 'settled'."""
+    if not candidates or not _UDHAAR_BACKUP_RE.search(message):
+        return candidates
+    if any(candidate.payment_status != "settled" for candidate in candidates):
+        return candidates
+
+    if _EXPLICIT_UNPAID_RE.search(message):
+        return [c.model_copy(update={"payment_status": "unpaid"}) for c in candidates]
+    if _EXPLICIT_SETTLED_RE.search(message):
+        return candidates
+    return [c.model_copy(update={"payment_status": "unclear"}) for c in candidates]
+
+
+def _unpaid_notice_hindi(item_label: str, entry_type: Any) -> str:
+    if entry_type == "expense":
+        return (
+            f'"{item_label}" ki entry save nahi ki gayi kyunki abhi udhaar '
+            "(bina payment ki kharid) ka hisaab is app mein supported nahi hai."
+        )
+    return (
+        f'"{item_label}" ki entry save nahi ki gayi kyunki abhi udhaar '
+        "ka hisaab is app mein supported nahi hai."
+    )
+
+
+def _partial_notice_hindi(item_label: str, received_amount: Decimal, entry_type: Any) -> str:
+    verb = "diye" if entry_type == "expense" else "mile"
+    amt_str = (
+        str(int(received_amount))
+        if received_amount == received_amount.to_integral_value()
+        else str(received_amount.normalize())
+    )
+    return (
+        f'"{item_label}" ke sirf ₹{amt_str} (jo {verb} gaye) rakhe gaye hain; '
+        "baaki udhaar save nahi kiya gaya kyunki abhi udhaar ka hisaab supported nahi hai."
+    )
+
+
+def _udhaar_clarification_hindi(item_label: str, entry_type: Any) -> str:
+    if entry_type == "expense":
+        return (
+            f'Kya "{item_label}" ke paise de diye gaye hain ya abhi nahi diye? '
+            "Agar sirf kuch paise diye hain to kitne diye?"
+        )
+    return (
+        f'Kya "{item_label}" ke paise mil gaye hain ya abhi nahi mile? '
+        "Agar sirf kuch paise mile hain to kitne mile?"
+    )
 
 
 def _validate_candidates(
     candidates: Sequence[_CandidateEntry],
     user_id: str,
     reference_date: date,
-) -> tuple[list[LedgerEntry], list[str], list[str]]:
-    """Validate raw candidate dicts, collecting human-readable issues and questions."""
+) -> tuple[list[LedgerEntry], list[str], list[str], list[str], bool]:
+    """Validate raw candidates, preserving valid entries and flagging unpaid udhaar entries."""
     validated: list[LedgerEntry] = []
     issues: list[str] = []
     questions: list[str] = []
+    notices: list[str] = []
+    dropped_unpaid = False
 
     for idx, candidate in enumerate(candidates, start=1):
         item_label = (
@@ -149,6 +287,19 @@ def _validate_candidates(
             if isinstance(candidate.item, str) and candidate.item.strip()
             else f"entry #{idx}"
         )
+        entry_type = candidate.type
+        if isinstance(entry_type, str):
+            entry_type = entry_type.strip().lower()
+
+        if candidate.payment_status == "unpaid":
+            dropped_unpaid = True
+            notices.append(_unpaid_notice_hindi(item_label, entry_type))
+            continue
+
+        if candidate.payment_status == "unclear":
+            issues.append(f"Unclear payment status for {item_label}.")
+            questions.append(_udhaar_clarification_hindi(item_label, entry_type))
+            continue
 
         parsed_date, date_issue = _parse_candidate_date(candidate.date, reference_date)
         entry_ok = True
@@ -157,9 +308,6 @@ def _validate_candidates(
             questions.append(f"Please clarify the date for {item_label} (YYYY-MM-DD).")
             entry_ok = False
 
-        entry_type = candidate.type
-        if isinstance(entry_type, str):
-            entry_type = entry_type.strip().lower()
         if entry_type not in ("sale", "expense"):
             issues.append(f"Missing or unclear type for {item_label}.")
             questions.append(f"Is {item_label} a sale (bikri) or an expense (kharcha)?")
@@ -172,7 +320,32 @@ def _validate_candidates(
             entry_ok = False
 
         amount_value: Decimal | None = None
-        if candidate.amount_inr is None:
+        if candidate.payment_status == "partial":
+            # Never calculate received/paid amount from total; only accept explicit stated amount.
+            raw_received = candidate.received_or_paid_amount_inr
+            if raw_received is None:
+                issues.append(f"Missing explicitly stated received/paid amount for {item_label}.")
+                verb = "diye" if entry_type == "expense" else "mile"
+                questions.append(
+                    f'"{item_label}" ke kitne rupaye abhi {verb}? '
+                    "Abhi udhaar ka hisaab supported nahi hai."
+                )
+                entry_ok = False
+            else:
+                try:
+                    amount_value = to_decimal_inr(raw_received)
+                    if amount_value <= 0:
+                        raise ValueError("amount must be greater than 0")
+                except ValueError:
+                    issues.append(
+                        f"Invalid received_or_paid_amount_inr ({raw_received!r}) for {item_label}."
+                    )
+                    verb = "diye" if entry_type == "expense" else "mile"
+                    questions.append(
+                        f'"{item_label}" ke kitne rupaye abhi {verb}? Please number mein batayein.'
+                    )
+                    entry_ok = False
+        elif candidate.amount_inr is None:
             issues.append(f"Missing amount_inr for {item_label}.")
             questions.append(f"How much INR was {item_label}?")
             entry_ok = False
@@ -215,11 +388,14 @@ def _validate_candidates(
                         amount_inr=amount_value,
                     )
                 )
+                if candidate.payment_status == "partial":
+                    dropped_unpaid = True
+                    notices.append(_partial_notice_hindi(item_label, amount_value, entry_type))
             except ValidationError as exc:
                 issues.append(str(exc))
                 questions.append(f"Please clarify the details for {item_label}.")
 
-    return validated, issues, questions
+    return validated, issues, questions, notices, dropped_unpaid
 
 
 def _build_question(llm_question: str | None, derived_questions: Sequence[str]) -> str:
@@ -310,30 +486,54 @@ def extract_entries(
             issues=["No ledger entries found in LLM response."],
         )
 
-    validated, issues, derived_questions = _validate_candidates(
-        payload.entries, user_id=user_id, reference_date=ref_date
+    candidates = _apply_udhaar_backup(message, payload.entries)
+    validated, issues, derived_questions, notices, dropped_unpaid = _validate_candidates(
+        candidates, user_id=user_id, reference_date=ref_date
     )
 
     if issues or (payload.clarification_question and payload.clarification_question.strip()):
+        # Keep every valid item alongside existing draft entries so clarification never drops them.
+        preserved = _merge_partial_entries(existing_entries, validated)
+        # Prefer derived Hindi udhaar question when backup keyword check overrode LLM.
+        llm_q = payload.clarification_question
+        if derived_questions and not (llm_q and llm_q.strip()):
+            question = _build_question(None, derived_questions)
+        elif derived_questions and any("paise" in q or "kitne rupaye" in q for q in derived_questions):
+            question = _build_question(None, derived_questions)
+        else:
+            question = _build_question(llm_q, derived_questions)
         return ExtractionResult(
             status="needs_clarification",
             action="clarify",
-            entries=list(existing_entries),
-            question=_build_question(payload.clarification_question, derived_questions),
+            entries=preserved,
+            question=question,
             issues=issues or ["LLM requested clarification."],
+            notices=notices,
+            dropped_unpaid=dropped_unpaid,
         )
 
     if existing_entries:
         if payload.action == "add":
-            if _contains_all_existing(existing_entries, validated) and len(validated) >= len(
-                existing_entries
-            ):
-                merged = validated
-            else:
-                merged = [*existing_entries, *validated]
-            return ExtractionResult(status="ready", action="add", entries=merged)
+            merged = _merge_add_entries(existing_entries, validated)
+            return ExtractionResult(
+                status="ready",
+                action="add",
+                entries=merged,
+                notices=notices,
+                dropped_unpaid=dropped_unpaid,
+            )
 
         if payload.action == "update" and len(validated) < len(existing_entries):
+            if dropped_unpaid:
+                # An unpaid udhaar entry was excluded; keep the rest of the draft intact.
+                merged = _merge_partial_entries(existing_entries, validated)
+                return ExtractionResult(
+                    status="ready",
+                    action="update",
+                    entries=merged,
+                    notices=notices,
+                    dropped_unpaid=True,
+                )
             return ExtractionResult(
                 status="needs_clarification",
                 action="clarify",
@@ -346,15 +546,25 @@ def extract_entries(
                     "Refused to silently drop existing draft entries during update "
                     f"(had {len(existing_entries)}, received {len(validated)})."
                 ],
+                notices=notices,
+                dropped_unpaid=dropped_unpaid,
             )
 
         if payload.action == "clarify":
             return ExtractionResult(
                 status="needs_clarification",
                 action="clarify",
-                entries=list(existing_entries),
+                entries=_merge_partial_entries(existing_entries, validated),
                 question=_build_question(payload.clarification_question, ()),
                 issues=["LLM requested clarification."],
+                notices=notices,
+                dropped_unpaid=dropped_unpaid,
             )
 
-    return ExtractionResult(status="ready", action=payload.action, entries=validated)
+    return ExtractionResult(
+        status="ready",
+        action=payload.action,
+        entries=validated,
+        notices=notices,
+        dropped_unpaid=dropped_unpaid,
+    )

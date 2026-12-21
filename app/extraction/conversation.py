@@ -58,11 +58,17 @@ def _format_entry_line(entry: LedgerEntry) -> str:
     return f"- {entry.date.isoformat()} | {label} | {entry.item}{qty_part} | ₹{amt}"
 
 
-def _format_confirmation_reply(entries: Sequence[LedgerEntry], *, prefix: str = "") -> str:
+def _format_confirmation_reply(
+    entries: Sequence[LedgerEntry],
+    *,
+    prefix: str = "",
+    notices: Sequence[str] = (),
+) -> str:
+    notice_block = "\n".join(notices) + "\n" if notices else ""
     lines = [_format_entry_line(entry) for entry in entries]
     header = prefix or "Please check these entries:"
     return (
-        f"{header}\n"
+        f"{notice_block}{header}\n"
         + "\n".join(lines)
         + '\nReply "haan" to save, send a correction or new entry, or reply "nahi" to cancel.'
     )
@@ -76,6 +82,12 @@ def _format_saved_reply(entries: Sequence[LedgerEntry], totals: DailyTotals) -> 
         f"Saved {len(entries)} entry/entries.\n"
         f"Totals for {totals.date.isoformat()}: Sales ₹{sales}, Expenses ₹{expenses}, Net ₹{net}."
     )
+
+
+def _with_notices(notices: Sequence[str], body: str) -> str:
+    if not notices:
+        return body
+    return "\n".join(notices) + "\n" + body
 
 
 def handle_message(
@@ -149,7 +161,7 @@ def handle_message(
             prior_question=draft.clarification_question,
         )
         if result.status == "needs_clarification":
-            preserved = draft.entries
+            preserved = result.entries
             question = result.question or "Please clarify the missing details."
             combined_pending = (
                 f"{draft.pending_message}\n{message}" if draft.pending_message else message
@@ -165,7 +177,7 @@ def handle_message(
             return MessageResponse(
                 user_id=cleaned_user_id,
                 status="needs_clarification",
-                reply=question,
+                reply=_with_notices(result.notices, question),
                 saved=False,
                 pending_entries=preserved,
             )
@@ -175,8 +187,20 @@ def handle_message(
             return MessageResponse(
                 user_id=cleaned_user_id,
                 status="cancelled",
-                reply="All pending entries were removed. Kuch save nahi hua.",
+                reply=_with_notices(
+                    result.notices, "All pending entries were removed. Kuch save nahi hua."
+                ),
                 saved=False,
+            )
+
+        if result.dropped_unpaid and not result.entries:
+            delete_draft(db_path, cleaned_user_id)
+            return MessageResponse(
+                user_id=cleaned_user_id,
+                status="cancelled",
+                reply=_with_notices(result.notices, "Koi entry save nahi ki gayi."),
+                saved=False,
+                pending_entries=[],
             )
 
         upsert_draft(
@@ -195,7 +219,7 @@ def handle_message(
         return MessageResponse(
             user_id=cleaned_user_id,
             status="awaiting_confirmation",
-            reply=_format_confirmation_reply(result.entries, prefix=prefix),
+            reply=_format_confirmation_reply(result.entries, prefix=prefix, notices=result.notices),
             saved=False,
             pending_entries=result.entries,
         )
@@ -212,14 +236,24 @@ def handle_message(
             db_path,
             user_id=cleaned_user_id,
             status="needs_clarification",
-            entries=[],
+            entries=result.entries,
             pending_message=message,
             clarification_question=question,
         )
         return MessageResponse(
             user_id=cleaned_user_id,
             status="needs_clarification",
-            reply=question,
+            reply=_with_notices(result.notices, question),
+            saved=False,
+            pending_entries=result.entries,
+        )
+
+    if result.dropped_unpaid and not result.entries:
+        delete_draft(db_path, cleaned_user_id)
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status="cancelled",
+            reply=_with_notices(result.notices, "Koi entry save nahi ki gayi."),
             saved=False,
             pending_entries=[],
         )
@@ -235,7 +269,7 @@ def handle_message(
     return MessageResponse(
         user_id=cleaned_user_id,
         status="awaiting_confirmation",
-        reply=_format_confirmation_reply(result.entries),
+        reply=_format_confirmation_reply(result.entries, notices=result.notices),
         saved=False,
         pending_entries=result.entries,
     )
