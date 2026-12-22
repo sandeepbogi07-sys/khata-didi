@@ -1,0 +1,146 @@
+user_id,date,type,item,quantity,amount_inr
+synthetic-tiffin-didi-001,2026-11-09,sale,Lunch Tiffin,14,1120
+synthetic-tiffin-didi-001,2026-11-09,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-09,expense,Sabzi & Groceries,,320
+synthetic-tiffin-didi-001,2026-11-09,expense,Atta Rice & Dal,,650
+synthetic-tiffin-didi-001,2026-11-09,expense,Cooking Gas (LPG),1,900
+synthetic-tiffin-didi-001,2026-11-10,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-11-10,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-11-10,sale,Extra Roti,12,120
+synthetic-tiffin-didi-001,2026-11-10,expense,Sabzi & Groceries,,345
+synthetic-tiffin-didi-001,2026-11-10,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-11-11,sale,Lunch Tiffin,18,1440
+synthetic-tiffin-didi-001,2026-11-11,sale,Dinner Tiffin,10,850
+synthetic-tiffin-didi-001,2026-11-11,expense,Sabzi & Groceries,,370
+synthetic-tiffin-didi-001,2026-11-12,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-11-12,sale,Dinner Tiffin,11,935
+synthetic-tiffin-didi-001,2026-11-12,sale,Extra Roti,16,160
+synthetic-tiffin-didi-001,2026-11-12,expense,Sabzi & Groceries,,395
+synthetic-tiffin-didi-001,2026-11-12,expense,Atta Rice & Dal,,650
+synthetic-tiffin-didi-001,2026-11-13,sale,Lunch Tiffin,15,1200
+synthetic-tiffin-didi-001,2026-11-13,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-13,sale,Extra Roti,10,100
+synthetic-tiffin-didi-001,2026-11-13,expense,Sabzi & Groceries,,420
+synthetic-tiffin-didi-001,2026-11-14,sale,Lunch Tiffin,8,640
+synthetic-tiffin-didi-001,2026-11-14,sale,Special Thali,10,1200
+synthetic-tiffin-didi-001,2026-11-14,expense,Sabzi & Groceries,,445
+synthetic-tiffin-didi-001,2026-11-14,expense,Delivery Helper,,600
+synthetic-tiffin-didi-001,2026-11-16,sale,Lunch Tiffin,14,1120
+synthetic-tiffin-didi-001,2026-11-16,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-16,expense,Sabzi & Groceries,,340
+synthetic-tiffin-didi-001,2026-11-16,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-11-17,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-11-17,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-11-17,sale,Extra Roti,10,100
+synthetic-tiffin-didi-001,2026-11-17,expense,Sabzi & Groceries,,365
+synthetic-tiffin-didi-001,2026-11-17,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-11-18,sale,Lunch Tiffin,18,1440
+synthetic-tiffin-didi-001,2026-11-18,sale,Dinner Tiffin,10,850
+synthetic-tiffin-didi-001,2026-11-18,expense,Sabzi & Groceries,,390
+synthetic-tiffin-didi-001,2026-11-19,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-11-19,sale,Dinner Tiffin,11,935
+synthetic-tiffin-didi-001,2026-11-19,sale,Extra Roti,14,140
+synthetic-tiffin-didi-001,2026-11-19,expense,Sabzi & Groceries,,415
+synthetic-tiffin-didi-001,2026-11-19,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-11-20,sale,Lunch Tiffin,15,1200
+synthetic-tiffin-didi-001,2026-11-20,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-20,sale,Extra Roti,16,160
+synthetic-tiffin-didi-001,2026-11-20,expense,Sabzi & Groceries,,440
+synthetic-tiffin-didi-001,2026-11-21,sale,Lunch Tiffin,8,640
+synthetic-tiffin-didi-001,2026-11-21,sale,Special Thali,12,1440
+synthetic-tiffin-didi-001,2026-11-21,expense,Sabzi & Groceries,,465
+synthetic-tiffin-didi-001,2026-11-21,expense,Delivery Helper,,600
+synthetic-tiffin-didi-001,2026-11-23,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-11-23,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-23,expense,Sabzi & Groceries,,360
+synthetic-tiffin-didi-001,2026-11-23,expense,Atta Rice & Dal,,650
+synthetic-tiffin-didi-001,2026-11-23,expense,Cooking Gas (LPG),1,900
+synthetic-tiffin-didi-001,2026-11-24,sale,Lunch Tiffin,18,1440
+synthetic-tiffin-didi-001,2026-11-24,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-11-24,sale,Extra Roti,16,160
+synthetic-tiffin-didi-001,2026-11-24,expense,Sabzi & Groceries,,385
+synthetic-tiffin-didi-001,2026-11-24,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-11-26,sale,Lunch Tiffin,19,1520
+synthetic-tiffin-didi-001,2026-11-26,sale,Dinner Tiffin,11,935
+synthetic-tiffin-didi-001,2026-11-26,sale,Extra Roti,12,120
+synthetic-tiffin-didi-001,2026-11-26,expense,Sabzi & Groceries,,435
+synthetic-tiffin-didi-001,2026-11-26,expense,Atta Rice & Dal,,650
+synthetic-tiffin-didi-001,2026-11-27,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-11-27,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-27,sale,Extra Roti,14,140
+synthetic-tiffin-didi-001,2026-11-27,expense,Sabzi & Groceries,,460
+synthetic-tiffin-didi-001,2026-11-28,sale,Lunch Tiffin,10,800
+synthetic-tiffin-didi-001,2026-11-28,sale,Special Thali,14,1680
+synthetic-tiffin-didi-001,2026-11-28,expense,Sabzi & Groceries,,485
+synthetic-tiffin-didi-001,2026-11-28,expense,Delivery Helper,,600
+synthetic-tiffin-didi-001,2026-11-30,sale,Lunch Tiffin,14,1120
+synthetic-tiffin-didi-001,2026-11-30,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-11-30,expense,Sabzi & Groceries,,320
+synthetic-tiffin-didi-001,2026-11-30,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-12-01,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-12-01,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-12-01,sale,Extra Roti,14,140
+synthetic-tiffin-didi-001,2026-12-01,expense,Sabzi & Groceries,,345
+synthetic-tiffin-didi-001,2026-12-01,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-12-02,sale,Lunch Tiffin,18,1440
+synthetic-tiffin-didi-001,2026-12-02,sale,Dinner Tiffin,10,850
+synthetic-tiffin-didi-001,2026-12-02,expense,Sabzi & Groceries,,370
+synthetic-tiffin-didi-001,2026-12-03,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-12-03,sale,Dinner Tiffin,11,935
+synthetic-tiffin-didi-001,2026-12-03,sale,Extra Roti,10,100
+synthetic-tiffin-didi-001,2026-12-03,expense,Sabzi & Groceries,,395
+synthetic-tiffin-didi-001,2026-12-03,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-12-04,sale,Lunch Tiffin,15,1200
+synthetic-tiffin-didi-001,2026-12-04,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-12-04,sale,Extra Roti,12,120
+synthetic-tiffin-didi-001,2026-12-04,expense,Sabzi & Groceries,,420
+synthetic-tiffin-didi-001,2026-12-05,sale,Lunch Tiffin,8,640
+synthetic-tiffin-didi-001,2026-12-05,sale,Special Thali,10,1200
+synthetic-tiffin-didi-001,2026-12-05,expense,Sabzi & Groceries,,445
+synthetic-tiffin-didi-001,2026-12-05,expense,Delivery Helper,,600
+synthetic-tiffin-didi-001,2026-12-07,sale,Lunch Tiffin,15,1200
+synthetic-tiffin-didi-001,2026-12-07,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-12-07,expense,Sabzi & Groceries,,340
+synthetic-tiffin-didi-001,2026-12-07,expense,Atta Rice & Dal,,650
+synthetic-tiffin-didi-001,2026-12-07,expense,Cooking Gas (LPG),1,900
+synthetic-tiffin-didi-001,2026-12-08,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-12-08,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-12-08,sale,Extra Roti,12,120
+synthetic-tiffin-didi-001,2026-12-08,expense,Sabzi & Groceries,,365
+synthetic-tiffin-didi-001,2026-12-08,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-12-09,sale,Lunch Tiffin,19,1520
+synthetic-tiffin-didi-001,2026-12-09,sale,Dinner Tiffin,10,850
+synthetic-tiffin-didi-001,2026-12-09,expense,Sabzi & Groceries,,390
+synthetic-tiffin-didi-001,2026-12-11,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-12-11,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-12-11,sale,Extra Roti,10,100
+synthetic-tiffin-didi-001,2026-12-11,expense,Sabzi & Groceries,,440
+synthetic-tiffin-didi-001,2026-12-12,sale,Lunch Tiffin,9,720
+synthetic-tiffin-didi-001,2026-12-12,sale,Special Thali,12,1440
+synthetic-tiffin-didi-001,2026-12-12,expense,Sabzi & Groceries,,465
+synthetic-tiffin-didi-001,2026-12-12,expense,Delivery Helper,,600
+synthetic-tiffin-didi-001,2026-12-14,sale,Lunch Tiffin,16,1280
+synthetic-tiffin-didi-001,2026-12-14,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-12-14,expense,Sabzi & Groceries,,360
+synthetic-tiffin-didi-001,2026-12-14,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-12-15,sale,Lunch Tiffin,18,1440
+synthetic-tiffin-didi-001,2026-12-15,sale,Dinner Tiffin,9,765
+synthetic-tiffin-didi-001,2026-12-15,sale,Extra Roti,10,100
+synthetic-tiffin-didi-001,2026-12-15,expense,Sabzi & Groceries,,385
+synthetic-tiffin-didi-001,2026-12-15,expense,Disposable Containers,2,240
+synthetic-tiffin-didi-001,2026-12-16,sale,Lunch Tiffin,20,1600
+synthetic-tiffin-didi-001,2026-12-16,sale,Dinner Tiffin,10,850
+synthetic-tiffin-didi-001,2026-12-16,expense,Sabzi & Groceries,,410
+synthetic-tiffin-didi-001,2026-12-17,sale,Lunch Tiffin,19,1520
+synthetic-tiffin-didi-001,2026-12-17,sale,Dinner Tiffin,11,935
+synthetic-tiffin-didi-001,2026-12-17,sale,Extra Roti,14,140
+synthetic-tiffin-didi-001,2026-12-17,expense,Sabzi & Groceries,,435
+synthetic-tiffin-didi-001,2026-12-17,expense,Atta Rice & Dal,,750
+synthetic-tiffin-didi-001,2026-12-18,sale,Lunch Tiffin,17,1360
+synthetic-tiffin-didi-001,2026-12-18,sale,Dinner Tiffin,8,680
+synthetic-tiffin-didi-001,2026-12-18,sale,Extra Roti,16,160
+synthetic-tiffin-didi-001,2026-12-18,expense,Sabzi & Groceries,,460
+synthetic-tiffin-didi-001,2026-12-19,sale,Lunch Tiffin,10,800
+synthetic-tiffin-didi-001,2026-12-19,sale,Special Thali,14,1680
+synthetic-tiffin-didi-001,2026-12-19,expense,Sabzi & Groceries,,485
+synthetic-tiffin-didi-001,2026-12-19,expense,Delivery Helper,,600

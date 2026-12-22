@@ -1,0 +1,11 @@
+{
+  "label": "SYNTHETIC ESTIMATE ONLY — NOT VERIFIED ACTUAL COSTS",
+  "user_id": "synthetic-tiffin-didi-001",
+  "currency": "INR",
+  "unit_costs_inr": {
+    "Lunch Tiffin": 42,
+    "Dinner Tiffin": 45,
+    "Special Thali": 70,
+    "Extra Roti": 4
+  }
+}
