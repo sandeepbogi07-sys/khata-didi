@@ -18,6 +18,7 @@ from app.extraction.conversation import MessageResponse, handle_message
 from app.extraction.llm_client import LLMClient
 from app.ledger.models import LedgerEntry, decimal_to_json_number
 from app.speech.audio_cleanup import transcribe_and_delete_bytes
+from app.speech.synthesizer import TextToSpeechProvider
 from app.speech.transcriber import (
     REPEAT_AUDIO_MESSAGE_HI,
     SpeechToTextProvider,
@@ -207,6 +208,45 @@ def _safe_send(wa_client: WhatsAppClient, to_phone: str, text: str) -> None:
         logger.warning("Failed to send outbound WhatsApp reply (%s).", type(exc).__name__)
 
 
+def _safe_send_document(
+    wa_client: WhatsAppClient, to_phone: str, doc_path: str, caption: str | None = None
+) -> None:
+    try:
+        path = Path(doc_path)
+        if not path.is_file():
+            return
+        media_id = wa_client.upload_media(
+            path.read_bytes(),
+            mime_type="application/pdf",
+            filename=path.name,
+        )
+        wa_client.send_document(to_phone, media_id, filename=path.name, caption=caption)
+    except Exception as exc:
+        logger.warning("Failed to send WhatsApp document (%s).", type(exc).__name__)
+
+
+def _safe_send_voice_reply(
+    wa_client: WhatsAppClient,
+    tts_provider: TextToSpeechProvider,
+    to_phone: str,
+    text: str,
+) -> None:
+    try:
+        synth = tts_provider.synthesize(text)
+        if not synth.ok or not synth.audio_bytes or not synth.mime_type:
+            return
+        ext = synth.extension or ".ogg"
+        media_id = wa_client.upload_media(
+            synth.audio_bytes,
+            mime_type=synth.mime_type,
+            filename=f"reply{ext}",
+        )
+        wa_client.send_audio(to_phone, media_id, is_voice=(ext == ".ogg"))
+    except Exception as exc:
+        # Text reply has already been sent; degrade gracefully without leaking text or phone.
+        logger.warning("Failed to send optional voice reply (%s).", type(exc).__name__)
+
+
 def _process_single_message(
     msg: IncomingWhatsAppMessage,
     *,
@@ -215,7 +255,9 @@ def _process_single_message(
     wa_client: WhatsAppClient,
     stt_provider: SpeechToTextProvider,
     llm_client: LLMClient,
+    tts_provider: TextToSpeechProvider | None = None,
     reference_date: date | None = None,
+    output_dir: str | Path | None = None,
 ) -> None:
     try:
         user_id = hash_sender_id(msg.sender_phone, hmac_secret)
@@ -274,9 +316,20 @@ def _process_single_message(
                 user_id=user_id,
                 message=text_to_process,
                 reference_date=reference_date if reference_date is not None else today_ist(),
+                output_dir=output_dir,
             )
             reply = format_whatsapp_reply(response, heard_transcript=heard_transcript)
+            # Always send text reply first so amounts and confirmation cues stay readable.
             _safe_send(wa_client, msg.sender_phone, reply)
+            if response.document_path:
+                _safe_send_document(
+                    wa_client,
+                    msg.sender_phone,
+                    response.document_path,
+                    caption="Business Passport (self-reported)",
+                )
+            if tts_provider is not None and msg.msg_type == "audio":
+                _safe_send_voice_reply(wa_client, tts_provider, msg.sender_phone, reply)
         except Exception as exc:
             # Never log message text, phone numbers, transcripts, or audio bytes.
             logger.warning("Background WhatsApp processing failed (%s).", type(exc).__name__)
@@ -291,7 +344,9 @@ def process_webhook_payload(
     wa_client: WhatsAppClient,
     stt_provider: SpeechToTextProvider,
     llm_client: LLMClient,
+    tts_provider: TextToSpeechProvider | None = None,
     reference_date: date | None = None,
+    output_dir: str | Path | None = None,
 ) -> int:
     """Process all inbound messages inside a verified webhook payload. Returns count handled."""
     messages = parse_webhook_messages(payload)
@@ -303,6 +358,8 @@ def process_webhook_payload(
             wa_client=wa_client,
             stt_provider=stt_provider,
             llm_client=llm_client,
+            tts_provider=tts_provider,
             reference_date=reference_date,
+            output_dir=output_dir,
         )
     return len(messages)

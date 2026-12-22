@@ -1,6 +1,6 @@
 # Khata Didi
 
-> **Note:** This repository is currently a project scaffold. Only the FastAPI `/health` endpoint and its smoke test are implemented — all other features are **in progress / not yet built**.
+> **Status:** End-to-end prototype implemented and merged on `member-a` (WhatsApp Cloud API webhook, Sarvam STT/TTS, Hindi consent & `"band karo"`, LLM extraction with `"haan"` confirmation, SQLite ledger & deterministic calculations, 1-page Hindi Business Passport PDF, cited scheme matching, draft Mudra loan application, and `delete my data`). See [docs/setup.md](docs/setup.md), [docs/architecture.md](docs/architecture.md), and [docs/demo-script.md](docs/demo-script.md).
 
 ## Problem
 

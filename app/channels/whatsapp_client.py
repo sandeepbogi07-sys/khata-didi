@@ -29,11 +29,30 @@ class DownloadedMedia:
 
 
 class WhatsAppClient(Protocol):
-    """Protocol for outbound WhatsApp replies and media downloads."""
+    """Protocol for outbound WhatsApp replies and media upload/download."""
 
     def send_text(self, to_phone: str, body: str) -> None: ...
 
     def download_media(self, media_id: str) -> DownloadedMedia: ...
+
+    def upload_media(
+        self,
+        data: bytes,
+        *,
+        mime_type: str,
+        filename: str,
+    ) -> str: ...
+
+    def send_audio(self, to_phone: str, media_id: str, *, is_voice: bool = True) -> None: ...
+
+    def send_document(
+        self,
+        to_phone: str,
+        media_id: str,
+        *,
+        filename: str,
+        caption: str | None = None,
+    ) -> None: ...
 
 
 class MetaWhatsAppClient:
@@ -144,6 +163,107 @@ class MetaWhatsAppClient:
         except (httpx.HTTPError, ValueError) as exc:
             raise WhatsAppAPIError(
                 f"WhatsApp download_media failed ({type(exc).__name__})."
+            ) from exc
+
+    def upload_media(
+        self,
+        data: bytes,
+        *,
+        mime_type: str,
+        filename: str,
+    ) -> str:
+        if not data:
+            raise WhatsAppAPIError("Cannot upload empty media bytes.")
+        url = f"{self._graph_base}/{self.phone_number_id}/media"
+        safe_name = Path(filename).name or "upload.bin"
+        form_data = {"messaging_product": "whatsapp", "type": mime_type}
+        files = {"file": (safe_name, data, mime_type)}
+        try:
+            if self._http_client is not None:
+                response = self._http_client.post(
+                    url,
+                    headers=self._auth_headers,
+                    data=form_data,
+                    files=files,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                with httpx.Client(timeout=self.timeout_seconds) as client:
+                    response = client.post(
+                        url,
+                        headers=self._auth_headers,
+                        data=form_data,
+                        files=files,
+                    )
+            response.raise_for_status()
+            body = response.json()
+            media_id = body.get("id") if isinstance(body, dict) else None
+            if not isinstance(media_id, str) or not media_id.strip():
+                raise WhatsAppAPIError("Media upload response missing id.")
+            return media_id.strip()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise WhatsAppAPIError(
+                f"WhatsApp upload_media failed ({type(exc).__name__})."
+            ) from exc
+
+    def send_audio(self, to_phone: str, media_id: str, *, is_voice: bool = True) -> None:
+        url = f"{self._graph_base}/{self.phone_number_id}/messages"
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to_phone,
+            "type": "audio",
+            "audio": {"id": media_id, "is_voice": is_voice},
+        }
+        try:
+            if self._http_client is not None:
+                response = self._http_client.post(
+                    url,
+                    json=payload,
+                    headers=self._auth_headers,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                with httpx.Client(timeout=self.timeout_seconds) as client:
+                    response = client.post(url, json=payload, headers=self._auth_headers)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise WhatsAppAPIError(f"WhatsApp send_audio failed ({type(exc).__name__}).") from exc
+
+    def send_document(
+        self,
+        to_phone: str,
+        media_id: str,
+        *,
+        filename: str,
+        caption: str | None = None,
+    ) -> None:
+        url = f"{self._graph_base}/{self.phone_number_id}/messages"
+        doc_obj: dict[str, str] = {"id": media_id, "filename": Path(filename).name or "document.pdf"}
+        if caption:
+            doc_obj["caption"] = caption
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to_phone,
+            "type": "document",
+            "document": doc_obj,
+        }
+        try:
+            if self._http_client is not None:
+                response = self._http_client.post(
+                    url,
+                    json=payload,
+                    headers=self._auth_headers,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                with httpx.Client(timeout=self.timeout_seconds) as client:
+                    response = client.post(url, json=payload, headers=self._auth_headers)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise WhatsAppAPIError(
+                f"WhatsApp send_document failed ({type(exc).__name__})."
             ) from exc
 
 

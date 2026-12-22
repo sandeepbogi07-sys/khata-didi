@@ -21,6 +21,12 @@ from app.channels.whatsapp_client import WhatsAppClient, create_whatsapp_client_
 from app.config import load_settings, resolve_sqlite_path
 from app.extraction.llm_client import LLMClient, create_llm_client_from_settings
 from app.ledger.db import init_db
+from app.speech.synthesizer import (
+    TTSConfigurationError,
+    TextToSpeechProvider,
+    create_sarvam_tts_from_env,
+    is_voice_replies_enabled,
+)
 from app.speech.transcriber import SpeechToTextProvider, create_sarvam_stt_from_env
 
 router = APIRouter(prefix="/webhook", tags=["whatsapp"])
@@ -59,6 +65,15 @@ def get_stt_provider() -> SpeechToTextProvider:
 
 def get_webhook_llm_client() -> LLMClient:
     return create_llm_client_from_settings(load_settings())
+
+
+def get_optional_tts_provider() -> TextToSpeechProvider | None:
+    if not is_voice_replies_enabled():
+        return None
+    try:
+        return create_sarvam_tts_from_env()
+    except TTSConfigurationError:
+        return None
 
 
 def _require_configured_security(sec: WebhookSecurityConfig) -> None:
@@ -101,6 +116,7 @@ async def receive_whatsapp_webhook(
     wa_client: WhatsAppClient = Depends(get_whatsapp_client),
     stt_provider: SpeechToTextProvider = Depends(get_stt_provider),
     llm_client: LLMClient = Depends(get_webhook_llm_client),
+    tts_provider: TextToSpeechProvider | None = Depends(get_optional_tts_provider),
 ) -> dict[str, str]:
     """Verify Meta signature, acknowledge quickly with 200, and process in background."""
     _require_configured_security(sec)
@@ -129,5 +145,6 @@ async def receive_whatsapp_webhook(
         wa_client=wa_client,
         stt_provider=stt_provider,
         llm_client=llm_client,
+        tts_provider=tts_provider,
     )
     return {"status": "received"}

@@ -11,6 +11,11 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.config import today_ist
+from app.extraction.commands import (
+    clear_pending_delete,
+    handle_pending_delete_step,
+    handle_post_consent_command,
+)
 from app.extraction.consent import (
     CONSENT_DECLINED_HI,
     CONSENT_GRANTED_HI,
@@ -38,6 +43,9 @@ ConversationStatus = Literal[
     "consent_required",
     "consent_granted",
     "consent_withdrawn",
+    "delete_confirmation_required",
+    "data_deleted",
+    "command_result",
     "awaiting_confirmation",
     "needs_clarification",
     "saved",
@@ -79,6 +87,7 @@ class MessageResponse(BaseModel):
     pending_entries: list[LedgerEntry] = []
     saved_entries: list[LedgerEntry] = []
     daily_totals: DailyTotals | None = None
+    document_path: str | None = None
 
 
 def _normalize_command(text: str) -> str:
@@ -131,8 +140,9 @@ def handle_message(
     user_id: str,
     message: str,
     reference_date: date | None = None,
+    output_dir: str | Path | None = None,
 ) -> MessageResponse:
-    """Process one user message through extraction, confirmation, correction, and SQLite commit."""
+    """Process one user message through consent, commands, extraction, confirmation, and SQLite."""
     cleaned_user_id = user_id.strip()
     if not cleaned_user_id:
         raise ValueError("user_id must be a non-empty string")
@@ -141,12 +151,26 @@ def handle_message(
 
     # "band karo" always withdraws consent, discards pending draft, and stops processing.
     if command in _WITHDRAW_WORDS:
+        clear_pending_delete(db_path, cleaned_user_id)
         withdraw_consent(db_path, cleaned_user_id)
         delete_draft(db_path, cleaned_user_id)
         return MessageResponse(
             user_id=cleaned_user_id,
             status="consent_withdrawn",
             reply=CONSENT_WITHDRAWN_HI,
+            saved=False,
+            pending_entries=[],
+        )
+
+    # "delete my data" works even without consent or after "band karo", with separate confirmation.
+    delete_outcome = handle_pending_delete_step(
+        db_path, cleaned_user_id, message, output_dir=output_dir
+    )
+    if delete_outcome is not None:
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status=delete_outcome.status,  # type: ignore[arg-type]
+            reply=delete_outcome.reply,
             saved=False,
             pending_entries=[],
         )
@@ -183,6 +207,24 @@ def handle_message(
             reply=CONSENT_PROMPT_HI,
             saved=False,
             pending_entries=[],
+        )
+
+    # Deterministic Member B integration commands (zero LLM calls).
+    cmd_outcome = handle_post_consent_command(
+        db_path,
+        cleaned_user_id,
+        message,
+        reference_date=ref_date,
+        output_dir=output_dir,
+    )
+    if cmd_outcome is not None:
+        return MessageResponse(
+            user_id=cleaned_user_id,
+            status=cmd_outcome.status,  # type: ignore[arg-type]
+            reply=cmd_outcome.reply,
+            saved=False,
+            pending_entries=[],
+            document_path=cmd_outcome.document_path,
         )
 
     draft = get_draft(db_path, cleaned_user_id)
