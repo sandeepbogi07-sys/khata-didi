@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -401,6 +402,93 @@ def render_passport_html(
 """
 
 
+def _pdf_looks_complete(pdf_path: Path) -> bool:
+    """Return True if pdf_path exists, is non-empty, and ends with a PDF %%EOF marker."""
+    if not pdf_path.is_file():
+        return False
+    size = pdf_path.stat().st_size
+    if size <= 0:
+        return False
+    try:
+        with pdf_path.open("rb") as handle:
+            handle.seek(max(0, size - 1024))
+            tail = handle.read()
+    except OSError:
+        return False
+    return b"%%EOF" in tail
+
+
+def _run_headless_pdf(browser: str, pdf_path: Path, file_uri: str, timeout: float = 45.0) -> None:
+    """Render file_uri to pdf_path, handling Edge processes that linger after writing %%EOF."""
+    with tempfile.TemporaryDirectory(
+        prefix="khata_didi_edge_", ignore_cleanup_errors=True
+    ) as user_data_dir:
+        cmd = [
+            browser,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            "--disable-extensions",
+            "--no-pdf-header-footer",
+            "--virtual-time-budget=2000",
+            f"--user-data-dir={user_data_dir}",
+            f"--print-to-pdf={pdf_path.resolve()}",
+            file_uri,
+        ]
+        # Avoid capture_output=True on Windows and poll for a flushed PDF because
+        # headless Edge writes %%EOF quickly but can linger open instead of exiting.
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + timeout
+        last_size = -1
+        stable_checks = 0
+        pdf_ready = False
+
+        try:
+            while time.monotonic() < deadline:
+                rc = proc.poll()
+                if rc is not None:
+                    if rc == 0 and _pdf_looks_complete(pdf_path):
+                        pdf_ready = True
+                    break
+
+                if _pdf_looks_complete(pdf_path):
+                    cur_size = pdf_path.stat().st_size
+                    if cur_size == last_size:
+                        stable_checks += 1
+                    else:
+                        last_size = cur_size
+                        stable_checks = 1
+                    if stable_checks >= 3:
+                        pdf_ready = True
+                        try:
+                            proc.wait(timeout=1.0)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        break
+
+                time.sleep(0.2)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5.0)
+
+        if not pdf_ready or not _pdf_looks_complete(pdf_path):
+            raise RuntimeError(f"PDF generation failed (exit={proc.poll()})")
+
+
 def build_passport(
     user_id: str,
     *,
@@ -445,27 +533,7 @@ def build_passport(
         if pdf_path.exists():
             pdf_path.unlink()
         file_uri = tmp_html_path.resolve().as_uri()
-        cmd = [
-            browser,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            "--no-pdf-header-footer",
-            "--virtual-time-budget=2000",
-            f"--print-to-pdf={pdf_path.resolve()}",
-            file_uri,
-        ]
-        completed = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=45,
-            check=False,
-        )
-        if completed.returncode != 0 or not pdf_path.is_file() or pdf_path.stat().st_size == 0:
-            raise RuntimeError(
-                f"PDF generation failed (exit={completed.returncode}): {completed.stderr.strip()[:300]}"
-            )
+        _run_headless_pdf(browser, pdf_path, file_uri, timeout=45.0)
     finally:
         tmp_html_path.unlink(missing_ok=True)
 
