@@ -1,0 +1,5 @@
+clip_filename,reference_date,type,item,quantity,amount_inr,expected_status
+sample_01_tiffin_sabzi.ogg,2026-12-21,sale,tiffin,12,800,awaiting_confirmation
+sample_01_tiffin_sabzi.ogg,2026-12-21,expense,sabzi,,300,awaiting_confirmation
+sample_02_unclear_amount.ogg,2026-12-21,,,,,needs_clarification
+sample_03_unpaid_udhaar.ogg,2026-12-21,,,,,cancelled

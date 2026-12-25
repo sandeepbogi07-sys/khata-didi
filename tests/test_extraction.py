@@ -332,6 +332,34 @@ def test_openai_compatible_client_calls_chat_completions_via_httpx() -> None:
     assert body["response_format"] == {"type": "json_object"}
 
 
+def test_openai_compatible_client_retries_on_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = 0
+    monkeypatch.setattr("app.extraction.llm_client.time.sleep", lambda _s: None)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503, json={"error": "temporary unavailable"})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"action": "add", "entries": []}'}}]},
+        )
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as http_client:
+        client = OpenAICompatibleLLMClient(
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            model="gemini-3.5-flash-lite",
+            api_key="test-secret-key",
+            http_client=http_client,
+        )
+        content = client.complete_json("sys", "usr")
+
+    assert attempts == 2
+    assert content == '{"action": "add", "entries": []}'
+
+
 def test_load_dotenv_reads_file_without_overriding_existing_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

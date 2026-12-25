@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import hmac
+import os
 from datetime import date as dt_date
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, field_validator
 
-from app.config import load_settings, resolve_sqlite_path, today_ist
+from app.channels.webhook import router as whatsapp_router
+from app.config import (
+    is_missing_or_placeholder,
+    load_settings,
+    resolve_sqlite_path,
+    today_ist,
+)
 from app.extraction.conversation import MessageResponse, handle_message
 from app.extraction.llm_client import (
     LLMClient,
@@ -26,6 +34,8 @@ app = FastAPI(
     ),
     version="0.1.0",
 )
+
+app.include_router(whatsapp_router)
 
 
 class MessageRequest(BaseModel):
@@ -57,6 +67,26 @@ def get_llm_client() -> LLMClient:
     return create_llm_client_from_settings(settings)
 
 
+def require_dev_endpoints_enabled(
+    x_dev_api_key: str | None = Header(default=None, alias="X-Dev-API-Key"),
+) -> None:
+    """Keep POST /message and GET /totals disabled unless explicitly enabled with a dev API key."""
+    load_settings()
+    enabled = os.environ.get("ENABLE_DEV_ENDPOINTS", "").strip().lower() in ("true", "1", "yes")
+    if not enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    expected_key = os.environ.get("DEV_API_KEY")
+    if is_missing_or_placeholder(expected_key):
+        raise HTTPException(
+            status_code=503,
+            detail="DEV_API_KEY is missing or still a placeholder.",
+        )
+    assert expected_key is not None
+    if not x_dev_api_key or not hmac.compare_digest(x_dev_api_key.strip(), expected_key.strip()):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Dev-API-Key header.")
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
     """Basic service health check."""
@@ -66,6 +96,7 @@ def health_check() -> dict[str, str]:
 @app.post("/message", response_model=MessageResponse)
 def post_message(
     payload: MessageRequest,
+    _dev: None = Depends(require_dev_endpoints_enabled),
     db_path: Path = Depends(get_db_path),
     llm_client: LLMClient = Depends(get_llm_client),
 ) -> MessageResponse:
@@ -88,6 +119,7 @@ def post_message(
 def get_daily_totals(
     user_id: str = Query(..., min_length=1),
     target_date: dt_date | None = Query(default=None, alias="date"),
+    _dev: None = Depends(require_dev_endpoints_enabled),
     db_path: Path = Depends(get_db_path),
 ) -> DailyTotals:
     """Return Python-calculated daily totals for one user_id and date (defaults to today IST)."""

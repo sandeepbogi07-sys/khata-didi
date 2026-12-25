@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from typing import Protocol
 
 import httpx
 
 from app.config import Settings, is_missing_or_placeholder
+
+_RETRYABLE_STATUS_CODES = {429, 503}
 
 
 class LLMConfigurationError(RuntimeError):
@@ -73,24 +76,36 @@ class OpenAICompatibleLLMClient:
             "Content-Type": "application/json",
         }
 
+        max_attempts = 3
+        response: httpx.Response | None = None
         try:
-            if self._http_client is not None:
-                response = self._http_client.post(
-                    self.endpoint_url,
-                    json=payload,
-                    headers=headers,
-                    timeout=self.timeout_seconds,
-                )
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    response = client.post(
+            for attempt in range(max_attempts):
+                if self._http_client is not None:
+                    response = self._http_client.post(
                         self.endpoint_url,
                         json=payload,
                         headers=headers,
+                        timeout=self.timeout_seconds,
                     )
-            response.raise_for_status()
+                else:
+                    with httpx.Client(timeout=self.timeout_seconds) as client:
+                        response = client.post(
+                            self.endpoint_url,
+                            json=payload,
+                            headers=headers,
+                        )
+                if (
+                    response.status_code in _RETRYABLE_STATUS_CODES
+                    and attempt < max_attempts - 1
+                ):
+                    time.sleep(0.5 * (2**attempt))
+                    continue
+                response.raise_for_status()
+                break
         except httpx.HTTPError as exc:
             raise LLMRequestError(f"LLM API request failed: {exc}") from exc
+
+        assert response is not None
 
         try:
             body = response.json()
