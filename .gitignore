@@ -17,6 +17,9 @@ ENV/
 *.sqlite
 *.sqlite3
 
+# Generated artifacts (passports, loan drafts)
+data/generated/
+
 # Audio recordings
 *.ogg
 *.opus
