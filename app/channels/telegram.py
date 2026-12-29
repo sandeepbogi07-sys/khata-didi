@@ -288,6 +288,8 @@ def process_telegram_update(
                     return True
                 downloaded = tg_client.download_file(file_id)
                 suffix = Path(downloaded.file_path).suffix.lower() or ".ogg"
+                if suffix == ".oga":
+                    suffix = ".ogg"
                 mime_type = media_obj.get("mime_type")
                 stt_res = transcribe_and_delete_bytes(
                     downloaded.data,
@@ -296,6 +298,7 @@ def process_telegram_update(
                     mime_type=mime_type if isinstance(mime_type, str) else "audio/ogg",
                 )
                 if not stt_res.ok or not stt_res.transcript:
+                    print(f"[stt] failed reason={stt_res.error_reason}")
                     _safe_send_text(
                         tg_client,
                         chat_id,

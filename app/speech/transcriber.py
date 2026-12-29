@@ -24,6 +24,7 @@ _DURATION_ERROR_KEYWORDS = ("duration", "30 second", "30s", "too long", "exceeds
 
 _EXTENSION_TO_MIME: dict[str, str] = {
     ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
     ".opus": "audio/ogg",
     ".wav": "audio/wav",
     ".mp3": "audio/mpeg",
@@ -120,11 +121,15 @@ def resolve_audio_mime_and_filename(
         if normalized not in _ALLOWED_MIME_TYPES:
             return None, "audio"
         upload_suffix = suffix if suffix in _EXTENSION_TO_MIME else _MIME_TO_EXTENSION[normalized]
+        # Telegram sends .oga (OGG/Opus); upload as .ogg for broadest STT API compatibility.
+        if upload_suffix == ".oga":
+            upload_suffix = ".ogg"
         # Avoid forwarding raw filenames that may contain phone numbers or user metadata.
         return normalized, f"voice_note{upload_suffix}"
 
     if suffix in _EXTENSION_TO_MIME:
-        return _EXTENSION_TO_MIME[suffix], f"voice_note{suffix}"
+        upload_suffix = ".ogg" if suffix == ".oga" else suffix
+        return _EXTENSION_TO_MIME[suffix], f"voice_note{upload_suffix}"
 
     return None, "audio"
 
